@@ -27,13 +27,13 @@ textarea{min-height:90px}
 .stats{display:flex;gap:8px;flex-wrap:wrap}.stat{flex:1;min-width:90px;background:var(--cd);border:1px solid var(--bd);border-radius:14px;padding:10px;text-align:center}.stat b{display:block;font-size:22px}
 .badge{padding:2px 10px;border-radius:99px;font-size:12px;font-weight:600}
 .s-going{background:#1db95433;color:#12a14a}.s-pending{background:#f5a62333;color:#c47f00}.s-waitlist{background:#3b82f633;color:#2f6fe0}.s-declined{background:#ef444433;color:#d33}
-#rd{border-radius:14px;overflow:hidden;margin-bottom:8px}
+#vid{width:100%;border-radius:14px;background:#000;margin-bottom:8px}.danger{background:#e5484d!important;color:#fff!important;border:0!important}
 #toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#17151f;color:#fff;padding:12px 18px;border-radius:14px;box-shadow:0 8px 30px #0006;max-width:90%;z-index:9}
 </style></head><body>
 <header><a class="logo" href="#/">Gather</a><nav id="nav"></nav></header><main id="app"></main><div id="toast" hidden></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
 <script>
 const SUPABASE_URL='https://qkoqadiadvczjinygqvb.supabase.co',SUPABASE_KEY='sb_publishable_9NlFhnb2T6W8x_QGX9u7Vw_jWKjex60';
 if(typeof supabase==='undefined'||SUPABASE_URL.startsWith('YOUR_')){document.getElementById('app').innerHTML='<div class="card"><h2>Setup needed</h2><p>Add your Supabase URL and key at the top of the script, and open this page from a normal host (not a sandboxed preview).</p></div>';throw new Error('Setup needed')}
@@ -52,7 +52,7 @@ const nav=()=>$('#nav').innerHTML=user?`<a href="#/mine">My events</a><a href="#
 db.auth.onAuthStateChange((_,s)=>{user=s?.user||null;const id=user?.id??null;if(id!==uid){uid=id;nav();route()}});
 addEventListener('hashchange',()=>route());
 const routes=[[/^#\/e\/(.+)$/,showEvent],[/^#\/new$/,()=>eventForm({})],[/^#\/edit\/(.+)$/,editEvent],[/^#\/manage\/(.+)$/,manage],[/^#\/t\/(.+)$/,ticket],[/^#\/login$/,login],[/^#\/mine$/,mine]];
-async function route(){if(sc){sc.stop().catch(()=>{});sc=null}const h=location.hash||'#/';for(const[r,f]of routes){const m=h.match(r);if(m)return f(m[1])}home()}
+async function route(){if(sc)stopCam();const h=location.hash||'#/';for(const[r,f]of routes){const m=h.match(r);if(m)return f(m[1])}home()}
 
 const dt=d=>{const x=new Date(d);return `<div class="dt">${x.toLocaleString([],{month:'short'})}<b>${x.getDate()}</b></div>`};
 const card=(e,h='#/e/')=>`<a class="ev" href="${h}${e.id}">${dt(e.starts_at)}<span><b>${esc(e.title)}</b><small>${fmt(e.starts_at)} · ${isUrl(e.location)?'Map link':esc(e.location||'TBA')}</small></span></a>`;
@@ -82,8 +82,8 @@ async function reg(id){const n=$('#n').value.trim(),em=$('#em').value.trim(),q=+
   const{data,error}=await db.rpc('register',{eid:id,n,em,q});if(error)return toast(error.message);localStorage.setItem('g_'+id,data.id);location.hash='#/t/'+data.id}
 function ics(){const e=CUR;dl('event.ics',`BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:${e.id}@gather\r\nDTSTAMP:${z(Date.now())}\r\nDTSTART:${z(e.starts_at)}\r\nDTEND:${z(e.ends_at||+new Date(e.starts_at)+36e5)}\r\nSUMMARY:${e.title}\r\nLOCATION:${e.location||''}\r\nEND:VEVENT\r\nEND:VCALENDAR`,'text/calendar')}
 async function ticket(id){const{data:t}=await db.rpc('ticket',{gid:id});if(!t)return app.innerHTML='<p>Ticket not found.</p>';
-  const q=qrcode(0,'M');q.addData(id);q.make();
-  app.innerHTML=`<div class="card tc"><h2>${esc(t.event.title)}</h2><p>${fmt(t.event.starts_at)}</p><p><b>${esc(t.name)}</b> · ${t.qty} ticket${t.qty>1?'s':''} <span class="badge s-${t.status}">${t.status}</span></p>${t.status==='going'?q.createSvgTag(6,0)+`<p class="muted">Admits ${t.qty} · ${t.checked_in}/${t.qty} checked in</p><p class="muted">Screenshot or bookmark this page.</p>`:'<p class="muted">Bookmark this page. Your QR appears here once you are confirmed.</p>'}<p><a href="#/e/${t.event.id}">Event page</a></p></div>`}
+  const q=qrcode(0,'L');q.addData(id.replace(/-/g,''));q.make();
+  app.innerHTML=`<div class="card tc"><h2>${esc(t.event.title)}</h2><p>${fmt(t.event.starts_at)}</p><p><b>${esc(t.name)}</b> · ${t.qty} ticket${t.qty>1?'s':''} <span class="badge s-${t.status}">${t.status}</span></p>${t.status==='going'?q.createSvgTag(8,0)+`<p class="muted">Admits ${t.qty} · ${t.checked_in}/${t.qty} checked in</p><p class="muted">Screenshot or bookmark this page.</p>`:'<p class="muted">Bookmark this page. Your QR appears here once you are confirmed.</p>'}<p><a href="#/e/${t.event.id}">Event page</a></p></div>`}
 
 // ---------- Host: auth, create/edit, list ----------
 function login(){app.innerHTML=`<div class="card"><h2>Host sign in</h2><input id="e" type="email" placeholder="Email"><input id="p" type="password" placeholder="Password"><button class="btn" onclick="auth(0)">Sign in</button><button class="btn2" onclick="auth(1)">Create account</button></div>`}
@@ -105,21 +105,41 @@ async function manage(id){if(!user)return location.hash='#/login';
   if(!e)return app.innerHTML='<p>Not found.</p>';CUR=e;G=g;const T=s=>sum(G.filter(x=>x.status===s),x=>x.qty);
   app.innerHTML=`<div class="bar"><h1>${esc(e.title)}</h1><span><a class="btn2" href="#/e/${id}">View page</a><a class="btn2" href="#/edit/${id}">Edit</a></span></div>
   <div class="stats"><div class="stat"><b>${T('going')}${e.capacity?'/'+e.capacity:''}</b>going</div><div class="stat"><b>${T('pending')}</b>pending</div><div class="stat"><b>${T('waitlist')}</b>waitlist</div><div class="stat"><b>${sum(G,x=>x.checked_in)}</b>checked in</div></div>
-  <section class="card"><h3>Check-in</h3><div id="rd"></div><select id="cams" hidden onchange="startCam(this.value)"></select><button class="btn" onclick="scan()">Scan QR</button><input id="code" placeholder="or paste ticket code"><button class="btn2" onclick="checkin($('#code').value.trim())">Check in</button></section>
+  <section class="card"><h3>Check-in</h3><div id="vw" hidden><video id="vid" playsinline muted></video></div><select id="cams" hidden onchange="startCam(this.value)"></select><button class="btn" onclick="scan()">Scan QR</button><input id="code" placeholder="or paste ticket code"><button class="btn2" onclick="checkin($('#code').value.trim())">Check in</button></section>
   <section class="card"><h3>Message guests</h3><textarea id="m" placeholder="Write a message"></textarea><button class="btn" onclick="post('${id}')">Post to event page</button>
   <label>Email who?</label><select id="grp"><option value="going">Going</option><option value="pending">Pending</option><option value="waitlist">Waitlist</option><option value="all">Everyone</option></select><button class="btn2" onclick="copyEm()">Copy emails</button><button class="btn2" onclick="gmail()">Open in Gmail</button><button class="btn2" onclick="mailApp()">Mail app</button></section>
-  <section class="card"><h3>Guests (${G.length})</h3><button class="btn2" onclick="csv()">Export CSV</button>${G.map(g=>`<div class="row2"><span><b>${esc(g.name)}</b> ×${g.qty}<small class="muted">${esc(g.email)}</small></span><select onchange="setSt('${g.id}',this.value)">${['going','pending','waitlist','declined'].map(s=>`<option ${s==g.status?'selected':''}>${s}</option>`).join('')}</select><button class="btn2" onclick="checkin('${g.id}')">${g.checked_in>=g.qty?'✅ '+g.qty+'/'+g.qty:'Check in '+g.checked_in+'/'+g.qty}</button></div>`).join('')||'<p class="muted">No guests yet.</p>'}</section>`}
+  <section class="card"><h3>Guests (${G.length})</h3><button class="btn2" onclick="csv()">Export CSV</button>${G.map(g=>`<div class="row2"><span><b>${esc(g.name)}</b> ×${g.qty}<small class="muted">${esc(g.email)}</small></span><select onchange="setSt('${g.id}',this.value)">${['going','pending','waitlist','declined'].map(s=>`<option ${s==g.status?'selected':''}>${s}</option>`).join('')}</select><button class="btn2" onclick="checkin('${g.id}')">${g.checked_in>=g.qty?'✅ '+g.qty+'/'+g.qty:'Check in '+g.checked_in+'/'+g.qty}</button></div>`).join('')||'<p class="muted">No guests yet.</p>'}</section>
+  <section class="card"><h3>Danger zone</h3><button class="btn2 danger" onclick="delEvent('${id}')">Delete this event</button></section>`}
 async function setSt(id,status){const{error}=await db.from('guests').update({status}).eq('id',id);if(error){toast(error.message);return manage(CUR.id)}toast('Updated');manage(CUR.id)}
-async function checkin(id){if(!id)return;const g=G.find(x=>x.id===id);
+async function checkin(id){id=norm(id||'');if(!id)return;const g=G.find(x=>x.id===id);
   if(!g)return toast('❌ Not a guest of this event');if(g.status!=='going')return toast('⚠️ '+g.name+' is '+g.status);if(g.checked_in>=g.qty)return toast('⚠️ '+g.name+': all '+g.qty+' already checked in');
   const n=g.checked_in+1,{error}=await db.from('guests').update({checked_in:n}).eq('id',id);
   if(error)return toast(error.message);g.checked_in=n;toast('✅ '+g.name+': '+n+'/'+g.qty+' in');if(!sc)manage(CUR.id)}
-async function startCam(id){if(sc){await sc.stop().catch(()=>{})}sc=new Html5Qrcode('rd');
-  sc.start(id,{fps:10,qrbox:240},t=>{if(t===last&&Date.now()-lt<3000)return;last=t;lt=Date.now();checkin(t)}).catch(e=>{sc=null;toast('Camera: '+e)})}
-async function scan(){if(sc){await sc.stop().catch(()=>{});sc=null;$('#rd').innerHTML='';$('#cams').hidden=true;return}
-  let cams;try{cams=await Html5Qrcode.getCameras()}catch(e){return toast('Camera: '+e)}if(!cams.length)return toast('No camera found');
-  const bad=/ultra|wide|0\.5/i,back=cams.filter(c=>/back|rear|environment/i.test(c.label)),p=(back.find(c=>!bad.test(c.label))||back[0]||cams[cams.length-1]).id,s=$('#cams');
-  s.innerHTML=cams.map(c=>`<option value="${c.id}"${c.id===p?' selected':''}>${esc(c.label||'Camera')}</option>`).join('');s.hidden=false;startCam(p)}
+const norm=t=>{t=t.trim();return /^[0-9a-f]{32}$/i.test(t)?t.replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/,'$1-$2-$3-$4-$5'):t};
+let stream=null,tm=0;
+function stopCam(){clearTimeout(tm);stream?.getTracks().forEach(t=>t.stop());stream=null;sc=false}
+function found(t){t=norm(t);if(t===last&&Date.now()-lt<3000)return;last=t;lt=Date.now();navigator.vibrate?.(60);checkin(t)}
+async function startCam(id){stopCam();
+  try{stream=await navigator.mediaDevices.getUserMedia({video:{...(id?{deviceId:{exact:id}}:{facingMode:{ideal:'environment'}}),width:{ideal:1280},height:{ideal:720}}})}catch(e){return toast('Camera: '+e.message)}
+  stream.getVideoTracks()[0].applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{});
+  const v=$('#vid');v.srcObject=stream;await v.play();sc=true;
+  const det=window.BarcodeDetector?new BarcodeDetector({formats:['qr_code']}):null,cv=document.createElement('canvas'),cx=cv.getContext('2d',{willReadFrequently:true});
+  const tick=async()=>{if(!sc)return;
+    if(v.videoWidth){try{let t=null;
+      if(det){const r=await det.detect(v);t=r[0]?.rawValue}
+      else{const w=Math.min(v.videoWidth,720),h=Math.round(w*v.videoHeight/v.videoWidth);cv.width=w;cv.height=h;cx.drawImage(v,0,0,w,h);const r=jsQR(cx.getImageData(0,0,w,h).data,w,h,{inversionAttempts:'dontInvert'});t=r?.data}
+      if(t)found(t)}catch(e){}}
+    tm=setTimeout(tick,60)};
+  tick()}
+async function scan(){if(sc){stopCam();$('#vw').hidden=true;$('#cams').hidden=true;return}
+  $('#vw').hidden=false;await startCam(null);if(!sc)return $('#vw').hidden=true;
+  const cams=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput'),cur=stream.getVideoTracks()[0].getSettings().deviceId;
+  const bad=/ultra|wide|0\.5/i,back=cams.filter(c=>/back|rear|environment/i.test(c.label)),p=back.find(c=>!bad.test(c.label))||back[0]||cams.find(c=>c.deviceId===cur)||cams[0],s=$('#cams');
+  s.innerHTML=cams.map(c=>`<option value="${c.deviceId}">${esc(c.label||'Camera')}</option>`).join('');
+  if(p&&p.deviceId!==cur)await startCam(p.deviceId);
+  s.value=p?.deviceId||cur;s.hidden=cams.length<2}
+async function delEvent(id){if(!confirm(`Delete "${CUR.title}" and its ${G.length} guest record(s) and announcements? This cannot be undone.`))return;
+  const{data,error}=await db.from('events').delete().eq('id',id).select();if(error)return toast(error.message);if(!data||!data.length)return toast('Could not delete this event');toast('Event deleted');location.hash='#/mine'}
 async function post(id){const body=$('#m').value.trim();if(!body)return;const{error}=await db.from('messages').insert({event_id:id,body});toast(error?error.message:'Posted');if(!error)$('#m').value=''}
 const emails=()=>{const g=$('#grp').value;return[...new Set(G.filter(x=>g==='all'||x.status===g).map(x=>x.email))]};
 async function copyEm(){const l=emails();if(!l.length)return toast('No guests in that group');try{await navigator.clipboard.writeText(l.join(', '));toast(l.length+' emails copied')}catch{prompt('Copy these emails:',l.join(', '))}}
