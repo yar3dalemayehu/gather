@@ -1,0 +1,100 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Gather</title>
+<style>
+:root{--bg:#fff;--fg:#111;--mu:#666;--cd:#f4f4f6;--ac:#6d4aff}
+@media(prefers-color-scheme:dark){:root{--bg:#121214;--fg:#eee;--mu:#999;--cd:#1e1e22}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px system-ui,sans-serif}
+header{display:flex;justify-content:space-between;padding:14px 16px;align-items:center}header a{margin-left:12px;color:var(--fg)}
+main{max-width:640px;margin:auto;padding:0 16px 80px}
+.card,.ev{display:block;background:var(--cd);border-radius:14px;padding:16px;margin:12px 0;color:inherit;text-decoration:none}
+.ev small,.muted{display:block;color:var(--mu)}
+input,textarea,select{width:100%;padding:10px;margin:6px 0;border-radius:8px;border:1px solid #8884;background:var(--bg);color:var(--fg);font:inherit}
+.btn,.btn2{padding:10px 14px;border-radius:10px;border:0;background:var(--ac);color:#fff;font:inherit;cursor:pointer;text-decoration:none;display:inline-block;margin:4px 0}.btn2{background:#8883;color:var(--fg)}
+.bar,.row2{display:flex;justify-content:space-between;align-items:center;gap:8px}.row2{padding:8px 0;border-top:1px solid #8883}.row2 select{width:auto}
+.grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}.day{min-height:56px;background:var(--cd);border-radius:6px;padding:3px;font-size:11px;overflow:hidden}.day a{display:block;color:var(--ac)}
+.tc{text-align:center}.row{display:flex;gap:8px;align-items:center}.row input{width:auto}
+#toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:10px}
+</style></head><body>
+<header><a href="#/"><b>Gather</b></a><nav id="nav"></nav></header><main id="app"></main><div id="toast" hidden></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script>
+// 1) Paste your Supabase project URL + anon (public) key here
+const SUPABASE_URL='https://qkoqadiadvczjinygqvb.supabase.co',SUPABASE_KEY='sb_publishable_9NlFhnb2T6W8x_QGX9u7Vw_jWKjex60';
+if(typeof supabase==='undefined'||SUPABASE_URL.startsWith('YOUR_')){document.getElementById('app').innerHTML='<div class="card"><h2>Setup needed</h2><p>Either the Supabase keys at the top of the script are still placeholders, or the page is running somewhere that blocks outside scripts (like the Claude preview). Add your keys, then open this file from your own computer or host.</p></div>';throw new Error('Setup needed')}
+const db=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+const $=s=>document.querySelector(s),app=$('#app');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=d=>new Date(d).toLocaleString([],{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+const z=d=>new Date(d).toISOString().replace(/[-:]|\.\d{3}/g,'');
+const toast=m=>{const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(t.h);t.h=setTimeout(()=>t.hidden=true,2800)};
+const dl=(n,x,t)=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([x],{type:t}));a.download=n;a.click()};
+let user=null,uid=0,CUR,G=[],EV=[],view='list',mo=new Date(),sc=null,last='',lt=0;mo.setDate(1);
+
+const nav=()=>$('#nav').innerHTML=user?`<a href="#/mine">My events</a><a href="#/new">Create</a><a href="#" onclick="db.auth.signOut();return false">Sign out</a>`:`<a href="#/login">Host sign in</a>`;
+db.auth.onAuthStateChange((_,s)=>{user=s?.user||null;const id=user?.id??null;if(id!==uid){uid=id;nav();route()}});
+addEventListener('hashchange',()=>route());
+const routes=[[/^#\/e\/(.+)$/,showEvent],[/^#\/new$/,newEvent],[/^#\/manage\/(.+)$/,manage],[/^#\/t\/(.+)$/,ticket],[/^#\/login$/,login],[/^#\/mine$/,mine]];
+async function route(){if(sc){sc.stop().catch(()=>{});sc=null}const h=location.hash||'#/';for(const[r,f]of routes){const m=h.match(r);if(m)return f(m[1])}home()}
+
+const card=(e,h='#/e/')=>`<a class="ev" href="${h}${e.id}"><b>${esc(e.title)}</b><small>${fmt(e.starts_at)} · ${esc(e.location||'TBA')}</small></a>`;
+
+// ---------- Discover + calendar ----------
+async function home(){
+  const{data}=await db.from('events').select('*').gte('starts_at',new Date(Date.now()-864e5).toISOString()).order('starts_at');EV=data||[];
+  app.innerHTML=`<div class="bar"><h1>Discover</h1><span><button class="btn2" onclick="view='list';draw()">List</button> <button class="btn2" onclick="view='cal';draw()">Calendar</button></span></div><div id="list"></div>`;draw()}
+function draw(){const L=$('#list');
+  if(view==='list')return L.innerHTML=EV.map(e=>card(e)).join('')||'<p class="muted">No upcoming events.</p>';
+  const y=mo.getFullYear(),m=mo.getMonth();let c='<div></div>'.repeat(mo.getDay());
+  for(let d=1;d<=new Date(y,m+1,0).getDate();d++)c+=`<div class="day"><b>${d}</b>${EV.filter(e=>{const s=new Date(e.starts_at);return s.getFullYear()==y&&s.getMonth()==m&&s.getDate()==d}).map(e=>`<a href="#/e/${e.id}">${esc(e.title)}</a>`).join('')}</div>`;
+  L.innerHTML=`<div class="bar"><button class="btn2" onclick="mo.setMonth(mo.getMonth()-1);draw()">‹</button><b>${mo.toLocaleString([],{month:'long',year:'numeric'})}</b><button class="btn2" onclick="mo.setMonth(mo.getMonth()+1);draw()">›</button></div><div class="grid">${c}</div>`}
+
+// ---------- Event page + RSVP ----------
+async function showEvent(id){
+  const[{data:e},{data:n},{data:ms}]=await Promise.all([db.from('events').select('*').eq('id',id).single(),db.rpc('going_count',{eid:id}),db.from('messages').select('*').eq('event_id',id).order('created_at',{ascending:false})]);
+  if(!e)return app.innerHTML='<p>Event not found.</p>';CUR=e;
+  const full=e.capacity&&n>=e.capacity,lbl=e.require_approval?'Request to join':full?'Join waitlist':'Register',old=localStorage.getItem('g_'+id);
+  app.innerHTML=`<article class="card"><h1>${esc(e.title)}</h1><p>📅 ${fmt(e.starts_at)}</p><p>📍 ${esc(e.location||'TBA')}</p><p>${esc(e.description).replace(/\n/g,'<br>')}</p><p class="muted">${n} going${e.capacity?' / '+e.capacity:''}</p>
+  <a class="btn2" target="_blank" href="https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(e.title)}&dates=${z(e.starts_at)}/${z(e.ends_at||+new Date(e.starts_at)+36e5)}&location=${encodeURIComponent(e.location||'')}">Google Calendar</a> <button class="btn2" onclick="ics()">Apple/Outlook (.ics)</button>
+  ${user&&user.id===e.host?`<p><a class="btn" href="#/manage/${id}">Manage event</a></p>`:old?`<p><a class="btn" href="#/t/${old}">View my ticket</a></p>`:`<h3>${lbl}</h3><input id="n" placeholder="Your name"><input id="em" type="email" placeholder="Email"><button class="btn" onclick="reg('${id}')">${lbl}</button>`}</article>
+  <h3>Announcements</h3>${(ms||[]).map(m=>`<div class="card"><small class="muted">${fmt(m.created_at)}</small>${esc(m.body)}</div>`).join('')||'<p class="muted">Nothing yet.</p>'}`}
+async function reg(id){const n=$('#n').value.trim(),em=$('#em').value.trim();if(!n||!em)return toast('Name and email needed');
+  const{data,error}=await db.rpc('register',{eid:id,n,em});if(error)return toast(error.message);localStorage.setItem('g_'+id,data.id);location.hash='#/t/'+data.id}
+function ics(){const e=CUR;dl('event.ics',`BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:${e.id}@gather\r\nDTSTAMP:${z(Date.now())}\r\nDTSTART:${z(e.starts_at)}\r\nDTEND:${z(e.ends_at||+new Date(e.starts_at)+36e5)}\r\nSUMMARY:${e.title}\r\nLOCATION:${e.location||''}\r\nEND:VEVENT\r\nEND:VCALENDAR`,'text/calendar')}
+async function ticket(id){const{data:t}=await db.rpc('ticket',{gid:id});if(!t)return app.innerHTML='<p>Ticket not found.</p>';
+  const q=qrcode(0,'M');q.addData(id);q.make();
+  app.innerHTML=`<div class="card tc"><h2>${esc(t.event.title)}</h2><p>${fmt(t.event.starts_at)}</p><p><b>${esc(t.name)}</b> · ${t.status}${t.checked_in?' · ✅ checked in':''}</p>${t.status==='going'?q.createSvgTag(6,0):'<p class="muted">Bookmark this page. Your QR appears here once you are confirmed.</p>'}<p><a href="#/e/${t.event.id}">Event page</a></p></div>`}
+
+// ---------- Host: auth, create, list ----------
+function login(){app.innerHTML=`<div class="card"><h2>Host sign in</h2><input id="e" type="email" placeholder="Email"><input id="p" type="password" placeholder="Password"><button class="btn" onclick="auth(0)">Sign in</button> <button class="btn2" onclick="auth(1)">Create account</button></div>`}
+async function auth(up){const c={email:$('#e').value,password:$('#p').value};const{error}=up?await db.auth.signUp(c):await db.auth.signInWithPassword(c);if(error)return toast(error.message);toast(up?'Account created. Sign in (check email if confirmation is on).':'Welcome');if(!up)location.hash='#/mine'}
+function newEvent(){if(!user)return location.hash='#/login';
+  app.innerHTML=`<form class="card" onsubmit="return save(event)"><h2>New event</h2><input id="t" placeholder="Title" required><label>Starts<input id="s" type="datetime-local" required></label><label>Ends<input id="en" type="datetime-local"></label><input id="l" placeholder="Location"><textarea id="d" placeholder="Description"></textarea><input id="c" type="number" min="1" placeholder="Capacity (blank = unlimited)"><label class="row"><input id="a" type="checkbox"> Require approval</label><button class="btn">Create</button></form>`}
+async function save(ev){ev.preventDefault();const v=i=>$('#'+i).value;
+  const{data,error}=await db.from('events').insert({title:v('t'),starts_at:new Date(v('s')).toISOString(),ends_at:v('en')?new Date(v('en')).toISOString():null,location:v('l'),description:v('d'),capacity:v('c')?+v('c'):null,require_approval:$('#a').checked}).select().single();
+  error?toast(error.message):location.hash='#/manage/'+data.id;return false}
+async function mine(){if(!user)return location.hash='#/login';const{data}=await db.from('events').select('*').eq('host',user.id).order('starts_at',{ascending:false});
+  app.innerHTML=`<div class="bar"><h1>My events</h1><a class="btn" href="#/new">+ New</a></div>`+(data||[]).map(e=>card(e,'#/manage/')).join('')}
+
+// ---------- Host: guests, check-in, messaging ----------
+async function manage(id){if(!user)return location.hash='#/login';
+  const{data:e}=await db.from('events').select('*').eq('id',id).single();let g=[];
+  for(let i=0;;i+=1000){const{data:p,error}=await db.from('guests').select('*').eq('event_id',id).order('created_at').order('id').range(i,i+999);if(error||!p)break;g=g.concat(p);if(p.length<1000)break}
+  if(!e)return app.innerHTML='<p>Not found.</p>';CUR=e;G=g||[];const by=s=>G.filter(x=>x.status===s).length;
+  app.innerHTML=`<div class="bar"><h1>${esc(e.title)}</h1><a href="#/e/${id}">View page</a></div>
+  <p class="muted">${by('going')} going · ${by('pending')} pending · ${by('waitlist')} waitlist · ${G.filter(x=>x.checked_in_at).length} checked in</p>
+  <section class="card"><h3>Check-in</h3><div id="rd"></div><button class="btn" onclick="scan()">Scan QR</button><input id="code" placeholder="or paste ticket code"><button class="btn2" onclick="checkin($('#code').value.trim())">Check in</button></section>
+  <section class="card"><h3>Message guests</h3><textarea id="m" placeholder="Write a message"></textarea><button class="btn" onclick="post('${id}')">Post to event page</button> <button class="btn2" onclick="mail()">Email "going" guests</button></section>
+  <section class="card"><h3>Guests</h3><button class="btn2" onclick="csv()">Export CSV</button>${G.map(g=>`<div class="row2"><span><b>${esc(g.name)}</b><small class="muted">${esc(g.email)}</small></span><select onchange="setSt('${g.id}',this.value)">${['going','pending','waitlist','declined'].map(s=>`<option ${s==g.status?'selected':''}>${s}</option>`).join('')}</select><button class="btn2" onclick="checkin('${g.id}')">${g.checked_in_at?'✅':'Check in'}</button></div>`).join('')||'<p class="muted">No guests yet.</p>'}</section>`}
+async function setSt(id,status){const{error}=await db.from('guests').update({status}).eq('id',id);toast(error?error.message:'Updated');if(!error)G.find(x=>x.id===id).status=status}
+async function checkin(id){if(!id)return;const g=G.find(x=>x.id===id);
+  if(!g)return toast('❌ Not a guest of this event');if(g.status!=='going')return toast('⚠️ '+g.name+' is '+g.status);if(g.checked_in_at)return toast('⚠️ '+g.name+' already checked in');
+  const t=new Date().toISOString(),{error}=await db.from('guests').update({checked_in_at:t}).eq('id',id);
+  if(error)return toast(error.message);g.checked_in_at=t;toast('✅ '+g.name+' checked in');if(!sc)manage(CUR.id)}
+async function scan(){if(sc){await sc.stop();sc=null;return $('#rd').innerHTML=''}
+  sc=new Html5Qrcode('rd');sc.start({facingMode:'environment'},{fps:10,qrbox:220},t=>{if(t===last&&Date.now()-lt<3000)return;last=t;lt=Date.now();checkin(t)}).catch(e=>{sc=null;toast('Camera: '+e)})}
+async function post(id){const body=$('#m').value.trim();if(!body)return;const{error}=await db.from('messages').insert({event_id:id,body});toast(error?error.message:'Posted');if(!error)$('#m').value=''}
+function mail(){const to=G.filter(g=>g.status==='going').map(g=>g.email).join(',');if(!to)return toast('No confirmed guests');
+  location.href=`mailto:?bcc=${encodeURIComponent(to)}&subject=${encodeURIComponent(CUR.title)}&body=${encodeURIComponent($('#m').value)}`}
+function csv(){dl('guests.csv','name,email,status,checked_in\n'+G.map(g=>[g.name,g.email,g.status,g.checked_in_at||''].map(x=>'"'+String(x).replace(/"/g,'""')+'"').join(',')).join('\n'),'text/csv')}
+</script></body></html>
