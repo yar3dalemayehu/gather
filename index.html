@@ -48,7 +48,7 @@ const toast=m=>{const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(
 const dl=(n,x,t)=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([x],{type:t}));a.download=n;a.click()};
 let user=null,uid=0,CUR,G=[],EV=[],view='list',mo=new Date(),sc=null,last='',lt=0;mo.setDate(1);
 
-const nav=()=>$('#nav').innerHTML=user?`<a href="#/mine">My events</a><a href="#/new">Create</a><a href="#" onclick="db.auth.signOut();return false">Sign out</a>`:`<a href="#/login">Host sign in</a>`;
+const nav=()=>$('#nav').innerHTML=user?`<a href="#/mine">Events</a><a href="#/new">Create</a><a href="#" onclick="db.auth.signOut();return false">Sign out</a>`:`<a href="#/login">Team sign in</a>`;
 db.auth.onAuthStateChange((_,s)=>{user=s?.user||null;const id=user?.id??null;if(id!==uid){uid=id;nav();route()}});
 addEventListener('hashchange',()=>route());
 const routes=[[/^#\/e\/(.+)$/,showEvent],[/^#\/new$/,()=>eventForm({})],[/^#\/edit\/(.+)$/,editEvent],[/^#\/manage\/(.+)$/,manage],[/^#\/t\/(.+)$/,ticket],[/^#\/login$/,login],[/^#\/mine$/,mine]];
@@ -71,12 +71,12 @@ function draw(){const L=$('#list');
 async function showEvent(id){
   const[{data:e},{data:n},{data:ms}]=await Promise.all([db.from('events').select('*').eq('id',id).single(),db.rpc('going_count',{eid:id}),db.from('messages').select('*').eq('event_id',id).order('created_at',{ascending:false})]);
   if(!e)return app.innerHTML='<p>Event not found.</p>';CUR=e;
-  const left=e.capacity?Math.max(0,e.capacity-n):null,full=left===0,old=localStorage.getItem('g_'+id),host=user&&user.id===e.host;
+  const left=e.capacity?Math.max(0,e.capacity-n):null,full=left===0,old=localStorage.getItem('g_'+id),host=!!user,own=user&&user.id===e.host;
   const lbl=e.require_approval?'Request to join':full?'Join waitlist':'Register',max=e.require_approval||left==null?10:Math.max(1,Math.min(10,left));
   app.innerHTML=`<article class="card"><h1>${esc(e.title)}</h1><p>📅 ${fmt(e.starts_at)}</p><p>📍 ${isUrl(e.location)?`<a href="${esc(e.location)}" target="_blank" rel="noopener">Open in maps</a>`:esc(e.location||'TBA')}</p><p>${esc(e.description).replace(/\n/g,'<br>')}</p>
   <p class="muted">${n} going${e.capacity?' · '+left+' of '+e.capacity+' spots left':''}${e.require_approval?' · approval required':''}</p>
   <a class="btn2" target="_blank" href="https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(e.title)}&dates=${z(e.starts_at)}/${z(e.ends_at||+new Date(e.starts_at)+36e5)}&location=${encodeURIComponent(e.location||'')}">Google Calendar</a><button class="btn2" onclick="ics()">Apple/Outlook (.ics)</button>
-  ${host?`<p><a class="btn" href="#/manage/${id}">Manage event</a><a class="btn2" href="#/edit/${id}">Edit</a></p>`:old?`<p><a class="btn" href="#/t/${old}">View my ticket</a></p>`:`<h3>${lbl}</h3><input id="n" placeholder="Your name"><input id="em" type="email" placeholder="Email"><label>Number of tickets<select id="q">${Array.from({length:max},(_,i)=>`<option>${i+1}</option>`).join('')}</select></label><button class="btn" onclick="reg('${id}')">${lbl}</button>`}</article>
+  ${host?`<p><a class="btn" href="#/manage/${id}">Manage event</a>${own?`<a class="btn2" href="#/edit/${id}">Edit</a>`:''}</p>`:old?`<p><a class="btn" href="#/t/${old}">View my ticket</a></p>`:`<h3>${lbl}</h3><input id="n" placeholder="Your name"><input id="em" type="email" placeholder="Email"><label>Number of tickets<select id="q">${Array.from({length:max},(_,i)=>`<option>${i+1}</option>`).join('')}</select></label><button class="btn" onclick="reg('${id}')">${lbl}</button>`}</article>
   <h3>Announcements</h3>${(ms||[]).map(m=>`<div class="card"><small class="muted">${fmt(m.created_at)}</small>${esc(m.body)}</div>`).join('')||'<p class="muted">Nothing yet.</p>'}`}
 async function reg(id){const n=$('#n').value.trim(),em=$('#em').value.trim(),q=+$('#q').value;if(!n||!em)return toast('Name and email needed');
   const{data,error}=await db.rpc('register',{eid:id,n,em,q});if(error)return toast(error.message);localStorage.setItem('g_'+id,data.id);location.hash='#/t/'+data.id}
@@ -86,7 +86,7 @@ async function ticket(id){const{data:t}=await db.rpc('ticket',{gid:id});if(!t)re
   app.innerHTML=`<div class="card tc"><h2>${esc(t.event.title)}</h2><p>${fmt(t.event.starts_at)}</p><p><b>${esc(t.name)}</b> · ${t.qty} ticket${t.qty>1?'s':''} <span class="badge s-${t.status}">${t.status}</span></p>${t.status==='going'?q.createSvgTag(8,0)+`<p class="muted">Admits ${t.qty} · ${t.checked_in}/${t.qty} checked in</p><p class="muted">Screenshot or bookmark this page.</p>`:'<p class="muted">Bookmark this page. Your QR appears here once you are confirmed.</p>'}<p><a href="#/e/${t.event.id}">Event page</a></p></div>`}
 
 // ---------- Host: auth, create/edit, list ----------
-function login(){app.innerHTML=`<div class="card"><h2>Host sign in</h2><input id="e" type="email" placeholder="Email"><input id="p" type="password" placeholder="Password"><button class="btn" onclick="auth(0)">Sign in</button><button class="btn2" onclick="auth(1)">Create account</button></div>`}
+function login(){app.innerHTML=`<div class="card"><h2>Team sign in</h2><input id="e" type="email" placeholder="Email"><input id="p" type="password" placeholder="Password"><button class="btn" onclick="auth(0)">Sign in</button></div>`}
 async function auth(up){const c={email:$('#e').value.trim(),password:$('#p').value};if(!c.email||c.password.length<6)return toast('Enter an email and a password of 6+ characters');const{error}=up?await db.auth.signUp(c):await db.auth.signInWithPassword(c);if(error)return toast(error.message);toast(up?'Account created. Now sign in.':'Welcome');if(!up)location.hash='#/mine'}
 async function editEvent(id){const{data}=await db.from('events').select('*').eq('id',id).single();data?eventForm(data,id):app.innerHTML='<p>Not found.</p>'}
 function eventForm(e,id){if(!user)return location.hash='#/login';
@@ -95,21 +95,21 @@ async function save(ev,id){ev.preventDefault();const v=i=>$('#'+i).value;
   const p={title:v('t'),starts_at:new Date(v('s')).toISOString(),ends_at:v('en')?new Date(v('en')).toISOString():null,location:v('l'),description:v('d'),capacity:v('c')?+v('c'):null,require_approval:$('#a').checked};
   const{data,error}=id?await db.from('events').update(p).eq('id',id).select().single():await db.from('events').insert(p).select().single();
   error?toast(error.message):(toast('Saved'),location.hash='#/manage/'+data.id);return false}
-async function mine(){if(!user)return location.hash='#/login';const{data}=await db.from('events').select('*').eq('host',user.id).order('starts_at',{ascending:false});
-  app.innerHTML=`<div class="bar"><h1>My events</h1><a class="btn" href="#/new">+ New</a></div>`+(data||[]).map(e=>card(e,'#/manage/')).join('')}
+async function mine(){if(!user)return location.hash='#/login';const{data}=await db.from('events').select('*').order('starts_at',{ascending:false});
+  app.innerHTML=`<div class="bar"><h1>Events</h1><a class="btn" href="#/new">+ New</a></div>`+(data||[]).map(e=>card(e,'#/manage/')).join('')}
 
 // ---------- Host: guests, check-in, messaging ----------
 async function manage(id){if(!user)return location.hash='#/login';
   const{data:e}=await db.from('events').select('*').eq('id',id).single();let g=[];
   for(let i=0;;i+=1000){const{data:p,error}=await db.from('guests').select('*').eq('event_id',id).order('created_at').order('id').range(i,i+999);if(error||!p)break;g=g.concat(p);if(p.length<1000)break}
   if(!e)return app.innerHTML='<p>Not found.</p>';CUR=e;G=g;const T=s=>sum(G.filter(x=>x.status===s),x=>x.qty);
-  app.innerHTML=`<div class="bar"><h1>${esc(e.title)}</h1><span><a class="btn2" href="#/e/${id}">View page</a><a class="btn2" href="#/edit/${id}">Edit</a></span></div>
+  app.innerHTML=`<div class="bar"><h1>${esc(e.title)}</h1><span><a class="btn2" href="#/e/${id}">View page</a>${e.host===user.id?`<a class="btn2" href="#/edit/${id}">Edit</a>`:''}</span></div>
   <div class="stats"><div class="stat"><b>${T('going')}${e.capacity?'/'+e.capacity:''}</b>going</div><div class="stat"><b>${T('pending')}</b>pending</div><div class="stat"><b>${T('waitlist')}</b>waitlist</div><div class="stat"><b>${sum(G,x=>x.checked_in)}</b>checked in</div></div>
   <section class="card"><h3>Check-in</h3><div id="vw" hidden><video id="vid" playsinline muted></video></div><select id="cams" hidden onchange="startCam(this.value)"></select><button class="btn" onclick="scan()">Scan QR</button><input id="code" placeholder="or paste ticket code"><button class="btn2" onclick="checkin($('#code').value.trim())">Check in</button></section>
   <section class="card"><h3>Message guests</h3><textarea id="m" placeholder="Write a message"></textarea><button class="btn" onclick="post('${id}')">Post to event page</button>
   <label>Email who?</label><select id="grp"><option value="going">Going</option><option value="pending">Pending</option><option value="waitlist">Waitlist</option><option value="all">Everyone</option></select><button class="btn2" onclick="copyEm()">Copy emails</button><button class="btn2" onclick="gmail()">Open in Gmail</button><button class="btn2" onclick="mailApp()">Mail app</button></section>
   <section class="card"><h3>Guests (${G.length})</h3><button class="btn2" onclick="csv()">Export CSV</button>${G.map(g=>`<div class="row2"><span><b>${esc(g.name)}</b> ×${g.qty}<small class="muted">${esc(g.email)}</small></span><select onchange="setSt('${g.id}',this.value)">${['going','pending','waitlist','declined'].map(s=>`<option ${s==g.status?'selected':''}>${s}</option>`).join('')}</select><button class="btn2" onclick="checkin('${g.id}')">${g.checked_in>=g.qty?'✅ '+g.qty+'/'+g.qty:'Check in '+g.checked_in+'/'+g.qty}</button></div>`).join('')||'<p class="muted">No guests yet.</p>'}</section>
-  <section class="card"><h3>Danger zone</h3><button class="btn2 danger" onclick="delEvent('${id}')">Delete this event</button></section>`}
+  ${e.host===user.id?`<section class="card"><h3>Danger zone</h3><button class="btn2 danger" onclick="delEvent('${id}')">Delete this event</button></section>`:''}`}
 async function setSt(id,status){const{error}=await db.from('guests').update({status}).eq('id',id);if(error){toast(error.message);return manage(CUR.id)}toast('Updated');manage(CUR.id)}
 async function checkin(id){id=norm(id||'');if(!id)return;const g=G.find(x=>x.id===id);
   if(!g)return toast('❌ Not a guest of this event');if(g.status!=='going')return toast('⚠️ '+g.name+' is '+g.status);if(g.checked_in>=g.qty)return toast('⚠️ '+g.name+': all '+g.qty+' already checked in');
