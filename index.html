@@ -118,6 +118,7 @@ async function manage(id){if(!user)return location.hash='#/login';
   <section class="card"><h3>Message guests</h3><textarea id="m" placeholder="Write a message"></textarea><button class="btn" onclick="post('${id}')">Post to event page</button>
   <label>Email who?</label><select id="grp"><option value="going">Going</option><option value="pending">Pending</option><option value="waitlist">Waitlist</option><option value="all">Everyone</option></select><button class="btn2" onclick="copyEm()">Copy emails</button><button class="btn2" onclick="gmail()">Open in Gmail</button><button class="btn2" onclick="mailApp()">Mail app</button>
   <label>Automatic ticket emails</label><button class="btn" onclick="sendTickets()" ${U?'':'disabled'}>Email tickets to ${U} guest${U==1?'':'s'}</button><small class="muted">Sends approved guests their ticket link + QR (up to 100 per click). Needs the email setup.</small></section>
+  <section class="card"><h3>Import guests</h3><p class="muted">One guest per line: name, email (optional 3rd column: number of tickets). Rows copied from Google Sheets or Excel work too. Everyone is added as approved.</p><textarea id="imp" placeholder="Abebe Kebede, abebe@gmail.com&#10;Sara Alemu, sara@gmail.com, 2"></textarea><button class="btn" onclick="importGuests()">Import as approved guests</button></section>
   <section class="card"><h3>Guests (${G.length})</h3><button class="btn2" onclick="csv()">Export CSV</button>${G.length?'<div class="grow gh"><span>Guest</span><span class="gt">Tickets</span><span>Status</span><span>Check-in</span></div>':''}${G.map(g=>`<div class="grow"><span class="gn"><b>${esc(g.name)}</b>${g.emailed_at?' <span title="Ticket emailed">✉</span>':''}<span class="gq"> ×${g.qty}</span><small class="muted">${esc(g.email)}</small>${links(g)}</span><span class="gt">${g.qty}</span><select onchange="setSt('${g.id}',this.value)">${['going','pending','waitlist','declined'].map(s=>`<option ${s==g.status?'selected':''}>${s}</option>`).join('')}</select><span class="gc"><button class="btn2" onclick="checkin('${g.id}')">${g.checked_in>=g.qty?'✅ '+g.qty+'/'+g.qty:'Check in '+g.checked_in+'/'+g.qty}</button><button class="btn2" title="Undo one check-in" onclick="undo('${g.id}')" ${g.checked_in?'':'disabled'}>↩</button></span></div>`).join('')||'<p class="muted">No guests yet.</p>'}</section>
   ${e.host===user.id?`<section class="card"><h3>Danger zone</h3><button class="btn2 danger" onclick="delEvent('${id}')">Delete this event</button></section>`:''}`}
 async function setSt(id,status){const{error}=await db.from('guests').update({status}).eq('id',id);if(error){toast(error.message);return manage(CUR.id)}toast('Updated');manage(CUR.id)}
@@ -125,6 +126,18 @@ async function checkin(id){id=norm(id||'');if(!id)return;const g=G.find(x=>x.id=
   if(!g)return toast('❌ Not a guest of this event');if(g.status!=='going')return toast('⚠️ '+g.name+' is '+g.status);if(g.checked_in>=g.qty)return toast('⚠️ '+g.name+': all '+g.qty+' already checked in');
   const n=g.checked_in+1,{error}=await db.from('guests').update({checked_in:n}).eq('id',id);
   if(error)return toast(error.message);g.checked_in=n;toast('✅ '+g.name+': '+n+'/'+g.qty+' in');if(!sc)manage(CUR.id)}
+function parseGuests(txt){const out=[],bad=[],seen=new Set(G.map(g=>g.email.toLowerCase()));
+  for(const line of txt.split(/\r?\n/)){const l=line.trim();if(!l)continue;
+    const parts=l.replace(/[<>]/g,',').split(/[,;\t]/).map(x=>x.replace(/"/g,'').trim()).filter(Boolean);
+    const em=parts.find(x=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x));if(!em){bad.push(l);continue}
+    const q=parts.find(x=>/^\d{1,2}$/.test(x)),nm=parts.find(x=>x!==em&&x!==q)||em.split('@')[0],e=em.toLowerCase();
+    if(seen.has(e))continue;seen.add(e);out.push({name:nm,email:e,qty:Math.min(10,Math.max(1,+q||1))})}
+  return{out,bad}}
+async function importGuests(){const{out,bad}=parseGuests($('#imp').value);if(!out.length)return toast(bad.length?'No valid emails found':'Nothing new to import');
+  if(!confirm('Import '+out.length+' guest(s) as approved?'+(bad.length?' ('+bad.length+' line(s) without an email will be skipped)':'')))return;
+  let n=0;for(let i=0;i<out.length;i+=100){const rows=out.slice(i,i+100).map(g=>({...g,event_id:CUR.id,status:'going'}));
+    const{error}=await db.from('guests').insert(rows);if(error){toast('Imported '+n+'. Stopped: '+error.message+(/full/i.test(error.message)?' (raise the capacity under Edit)':''));return manage(CUR.id)}n+=rows.length}
+  toast('Imported '+n+' guests');manage(CUR.id)}
 const tUrl=id=>location.origin+'/#/t/'+id;
 async function copyLink(id){try{await navigator.clipboard.writeText(tUrl(id));toast('Ticket link copied')}catch{prompt('Copy this link:',tUrl(id))}}
 const links=g=>{if(g.status!=='going')return'';const t='Your ticket for '+CUR.title;
