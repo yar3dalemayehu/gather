@@ -126,12 +126,12 @@ async function checkin(id){id=norm(id||'');if(!id)return;const g=G.find(x=>x.id=
   if(!g)return toast('❌ Not a guest of this event');if(g.status!=='going')return toast('⚠️ '+g.name+' is '+g.status);if(g.checked_in>=g.qty)return toast('⚠️ '+g.name+': all '+g.qty+' already checked in');
   const n=g.checked_in+1,{error}=await db.from('guests').update({checked_in:n}).eq('id',id);
   if(error)return toast(error.message);g.checked_in=n;toast('✅ '+g.name+': '+n+'/'+g.qty+' in');if(!sc)manage(CUR.id)}
-function parseGuests(txt){const out=[],bad=[],seen=new Set(G.map(g=>g.email.toLowerCase()));
+function parseGuests(txt){const out=[],bad=[],seen=new Set(G.map(g=>g.email.toLowerCase()+'|'+g.name.trim().toLowerCase()));
   for(const line of txt.split(/\r?\n/)){const l=line.trim();if(!l)continue;
     const parts=l.replace(/[<>]/g,',').split(/[,;\t]/).map(x=>x.replace(/"/g,'').trim()).filter(Boolean);
     const em=parts.find(x=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x));if(!em){bad.push(l);continue}
     const q=parts.find(x=>/^\d{1,2}$/.test(x)),nm=parts.find(x=>x!==em&&x!==q)||em.split('@')[0],e=em.toLowerCase();
-    if(seen.has(e))continue;seen.add(e);out.push({name:nm,email:e,qty:Math.min(10,Math.max(1,+q||1))})}
+    const k=e+'|'+nm.trim().toLowerCase();if(seen.has(k))continue;seen.add(k);out.push({name:nm,email:e,qty:Math.min(10,Math.max(1,+q||1))})}
   return{out,bad}}
 async function importGuests(){const{out,bad}=parseGuests($('#imp').value);if(!out.length)return toast(bad.length?'No valid emails found':'Nothing new to import');
   if(!confirm('Import '+out.length+' guest(s) as approved?'+(bad.length?' ('+bad.length+' line(s) without an email will be skipped)':'')))return;
@@ -142,15 +142,11 @@ const tUrl=id=>location.origin+'/#/t/'+id;
 async function copyLink(id){try{await navigator.clipboard.writeText(tUrl(id));toast('Ticket link copied')}catch{prompt('Copy this link:',tUrl(id))}}
 const links=g=>{if(g.status!=='going')return'';const t='Your ticket for '+CUR.title;
   return`<span class="lk"><a href="#" onclick="copyLink('${g.id}');return false">Copy link</a> · <a target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(t+': '+tUrl(g.id))}">WhatsApp</a> · <a target="_blank" rel="noopener" href="https://t.me/share/url?url=${encodeURIComponent(tUrl(g.id))}&text=${encodeURIComponent(t)}">Telegram</a></span>`};
-async function sendTickets(){
-  if(!confirm('Email tickets to approved guests who have not received one yet (max 100 per click)?'))return;
-  toast('Sending…');
+async function sendTickets(){if(!confirm('Email tickets to approved guests who have not received one yet (max 100 per click)?'))return;toast('Sending…');
   const{data,error}=await db.functions.invoke('send-tickets',{body:{event_id:CUR.id,site_url:location.origin}});
   if(error){let m=error.message;try{m=(await error.context.json()).error||m}catch{}return toast(m)}
-  if(!data||typeof data.sent==='undefined'){return toast('Unexpected response from send-tickets')}
-  toast('Sent '+data.sent+(data.failed?.length?', '+data.failed.length+' failed ('+data.failed[0]+')':'')+(data.remaining?'. '+data.remaining+' still to send':''));
-  manage(CUR.id)
-}
+  if(typeof data?.sent!=='number')return toast('The send-tickets function replied, but not with ticket results: '+JSON.stringify(data).slice(0,120)+'. Redeploy it with send-tickets.ts.');
+  toast('Sent '+data.sent+(data.failed?.length?', '+data.failed.length+' failed ('+data.failed[0]+')':'')+(data.remaining?'. '+data.remaining+' still to send':''));manage(CUR.id)}
 async function undo(id){const g=G.find(x=>x.id===id);if(!g||g.checked_in<1)return;if(!confirm('Undo one check-in for '+g.name+'?'))return;
   const n=g.checked_in-1,{error}=await db.from('guests').update({checked_in:n}).eq('id',id);if(error)return toast(error.message);g.checked_in=n;toast('↩ '+g.name+': '+n+'/'+g.qty+' in');if(!sc)manage(CUR.id)}
 const norm=t=>{t=t.trim();return /^[0-9a-f]{32}$/i.test(t)?t.replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/,'$1-$2-$3-$4-$5'):t};
